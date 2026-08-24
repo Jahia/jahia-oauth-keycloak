@@ -67,6 +67,7 @@ public class KeycloakCallbackAction extends Action {
                                   URLResolver urlResolver) {
         if (parameters.containsKey("code")) {
             final String token = getRequiredParameter(parameters, "code");
+                final String state = parameters.containsKey("state") ? parameters.get("state").get(0) : null;
             if (StringUtils.isBlank(token)) {
                 return ActionResult.BAD_REQUEST;
             }
@@ -74,7 +75,7 @@ public class KeycloakCallbackAction extends Action {
             try {
                 String siteKey = renderContext.getSite().getSiteKey();
                 ConnectorConfig connectorConfig = settingsService.getConnectorConfig(siteKey, KeycloakConnector.KEY);
-                jahiaOAuthService.extractAccessTokenAndExecuteMappers(connectorConfig, token, httpServletRequest.getRequestedSessionId());
+                jahiaOAuthService.extractAccessTokenAndExecuteMappers(connectorConfig, token, state, httpServletRequest);
                 String returnUrl = connectorConfig.getProperty("returnUrl");
                 if (StringUtils.isBlank(returnUrl)) {
                     returnUrl = (String) httpServletRequest.getSession().getAttribute(SESSION_REQUEST_URI);
