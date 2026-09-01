@@ -1,5 +1,8 @@
 # jahia-oauth-keycloak
 
+> [!WARNING]  
+> This module is deprecated, please use [jahia-oauth-oidc](https://github.com/Jahia/jahia-oauth-oidc) instead.
+
 This module is a community module to show how to implement a Keycloak Authentication based on OAuth protocol.
 
 ## How to configure ?
