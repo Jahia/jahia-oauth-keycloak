@@ -78,6 +78,13 @@ public class KeycloakConnector implements OAuthConnectorService {
     }
 
     @Override
+    public String getVerifiedSubjectProperty() {
+        // OpenID Connect carries the subject the provider verified in sub, and this connector exposes
+        // it under that same name.
+        return SSO_LOGIN;
+    }
+
+    @Override
     public List<ConnectorPropertyInfo> getAvailableProperties() {
         List<ConnectorPropertyInfo> availableProperties = new ArrayList<>();
         availableProperties.add(new ConnectorPropertyInfo("name", "string"));

@@ -8,9 +8,10 @@ import org.jahia.modules.jahiaauth.service.ConnectorConfig;
 import org.jahia.modules.jahiaauth.service.JahiaAuthConstants;
 import org.jahia.modules.jahiaauth.service.SettingsService;
 import org.jahia.modules.jahiaoauth.service.JahiaOAuthService;
-import org.jahia.params.valves.LoginUrlProvider;
 import org.jahia.params.valves.LogoutUrlProvider;
 import org.jahia.services.sites.JahiaSite;
+import org.jahia.services.content.JCRNodeWrapper;
+import org.jahia.services.content.decorator.JCRSiteNode;
 import org.jahia.services.sites.JahiaSitesService;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -18,12 +19,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.jcr.RepositoryException;
-import javax.servlet.RequestDispatcher;
 import javax.servlet.http.HttpServletRequest;
 
-@Component(service = {LoginUrlProvider.class, LogoutUrlProvider.class})
-public class KeycloakLoginLogoutUrlProvider implements LoginUrlProvider, LogoutUrlProvider {
-    private static final Logger logger = LoggerFactory.getLogger(KeycloakLoginLogoutUrlProvider.class);
+@Component(service = LogoutUrlProvider.class)
+/**
+ * The logout URL of this connector. The login URL comes from the framework, which reads the connect
+ * action of whichever connector a site has enabled.
+ */
+public class KeycloakLogoutUrlProvider implements LogoutUrlProvider {
+    private static final Logger logger = LoggerFactory.getLogger(KeycloakLogoutUrlProvider.class);
 
     private SettingsService settingsService;
     private JahiaOAuthService jahiaOAuthService;
@@ -50,18 +54,16 @@ public class KeycloakLoginLogoutUrlProvider implements LoginUrlProvider, LogoutU
         this.jcrTemplate = jcrTemplate;
     }
 
-    private String getAuthorizationUrl(String siteKey, String sessionId) {
+    private ConnectorConfig readConnectorConfig(String siteKey) {
         if (siteKey == null) {
             return null;
         }
         ConnectorConfig connectorConfig = settingsService.getConnectorConfig(siteKey, KeycloakConnector.KEY);
         if (connectorConfig == null) {
             logger.debug("No connector config for site {}", siteKey);
-            // fallback to systemsite
             connectorConfig = settingsService.getConnectorConfig(JahiaSitesService.SYSTEM_SITE_KEY, KeycloakConnector.KEY);
             if (connectorConfig == null) {
                 logger.debug("No connector config for systemsite");
-                // no configuration found
                 return null;
             }
         }
@@ -69,12 +71,19 @@ public class KeycloakLoginLogoutUrlProvider implements LoginUrlProvider, LogoutU
             logger.debug("Connector config is not enabled");
             return null;
         }
-        return jahiaOAuthService.getAuthorizationUrl(connectorConfig, sessionId, null);
+        return connectorConfig;
     }
 
-    @Override
-    public boolean hasCustomLoginUrl() {
-        return true;
+    private String getAuthorizationUrl(HttpServletRequest httpServletRequest, String siteKey, boolean startFlow) {
+        ConnectorConfig connectorConfig = readConnectorConfig(siteKey);
+        if (connectorConfig == null) {
+            return null;
+        }
+        // A logout link only needs the endpoint of the identity provider. Starting a flow to build one
+        // would replace the flow of a sign-in that is under way.
+        return startFlow
+                ? jahiaOAuthService.getAuthorizationUrl(httpServletRequest, connectorConfig, null)
+                : jahiaOAuthService.getAuthorizationEndpointUrl(connectorConfig);
     }
 
     private static String getSiteKey(HttpServletRequest httpServletRequest, JCRTemplate jcrTemplate, JahiaSitesService jahiaSitesService) {
@@ -100,26 +109,6 @@ public class KeycloakLoginLogoutUrlProvider implements LoginUrlProvider, LogoutU
     }
 
     @Override
-    public String getLoginUrl(HttpServletRequest httpServletRequest) {
-        String siteKey = getSiteKey(httpServletRequest, jcrTemplate, jahiaSitesService);
-        logger.debug("Get login url for site {}", siteKey);
-        String authorizationUrl = getAuthorizationUrl(siteKey, httpServletRequest.getRequestedSessionId());
-        logger.debug("AuthorizationURL: {}", authorizationUrl);
-        if (authorizationUrl == null) {
-            return null;
-        }
-
-        // save the requestUri in the session
-        String originalRequestUri = (String) httpServletRequest.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
-        if (originalRequestUri == null) {
-            originalRequestUri = httpServletRequest.getRequestURI();
-        }
-        httpServletRequest.getSession(false).setAttribute(KeycloakCallbackAction.SESSION_REQUEST_URI, originalRequestUri);
-        // redirect to SSO
-        return authorizationUrl;
-    }
-
-    @Override
     public boolean hasCustomLogoutUrl() {
         return true;
     }
@@ -134,7 +123,7 @@ public class KeycloakLoginLogoutUrlProvider implements LoginUrlProvider, LogoutU
         if (connectorConfig == null || connectorConfig.getProperty("logoutSSO") == null || !Boolean.parseBoolean(connectorConfig.getProperty("logoutSSO"))) {
             return null;
         }
-        String authorizationUrl = getAuthorizationUrl(siteKey, httpServletRequest.getRequestedSessionId());
+        String authorizationUrl = getAuthorizationUrl(httpServletRequest, siteKey, false);
         if (authorizationUrl == null) {
             return null;
         }
